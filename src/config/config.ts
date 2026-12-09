@@ -18,9 +18,18 @@ export const dbConfig = registerAs(configKeys.Db, () => ({
   database: process.env.DB_NAME,
 }));
 
-export const JwtConfig = registerAs(configKeys.Jwt, () => ({
-  accessTokenSecret: process.env.ACCESS_TOKEN_SECRET,
-  refreshTokenSecret: process.env.REFRESH_TOKEN_SECRET,
-}));
+export const JwtConfig = registerAs(configKeys.Jwt, () => {
+  const accessTokenSecret = process.env.ACCESS_TOKEN_SECRET;
+  const refreshTokenSecret = process.env.REFRESH_TOKEN_SECRET;
+
+  if (!accessTokenSecret || !refreshTokenSecret) {
+    throw new Error('JWT secrets are not configured');
+  }
+
+  return {
+    accessTokenSecret,
+    refreshTokenSecret,
+  };
+});
 
 export const configurations = [appConfig, dbConfig, JwtConfig];
