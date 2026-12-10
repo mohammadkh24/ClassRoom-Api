@@ -4,3 +4,9 @@ export enum authMessages {
   REGISTER_SUCCESS = 'ثبت‌نام با موفقیت انجام شد',
   LOGIN_SUCCESS = 'ورود با موفقیت انجام شد',
 }
+
+export enum userMessages {
+  USER_NOT_FOUND = 'کاربر موردنظر پیدا نشد',
+  UPDATE_FORBIDDEN = 'شما اجازه ویرایش این کاربر را ندارید',
+  DELETE_SUCCESS = 'کاربر با موفقیت حذف شد',
+}
