@@ -75,6 +75,12 @@ export class ParticipantService {
       throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
     }
 
+    if (meeting.approvalRequired) {
+      throw new BadRequestException(
+        participantMessages.APPROVAL_REQUIRED,
+      );
+    }
+
     if (
       meeting.status === MeetingStatus.ENDED ||
       meeting.status === MeetingStatus.CANCELLED

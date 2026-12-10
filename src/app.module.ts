@@ -7,6 +7,7 @@ import { UserModule } from './modules/user/user.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { MeetingModule } from './modules/meeting/meeting.module';
 import { ParticipantModule } from './modules/participant/participant.module';
+import { JoinRequestModule } from './modules/join-request/join-request.module';
 
 @Module({
   imports: [
@@ -28,6 +29,8 @@ import { ParticipantModule } from './modules/participant/participant.module';
     MeetingModule,
 
     ParticipantModule,
+
+    JoinRequestModule,
   ],
 
 })

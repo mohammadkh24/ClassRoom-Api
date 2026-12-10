@@ -65,6 +65,13 @@ export class Meeting {
   @Column({ name: 'guest_access', type: 'boolean', default: true })
   guestAccess: boolean;
 
+  @Column({
+    name: 'approval_required',
+    type: 'boolean',
+    default: false,
+  })
+  approvalRequired: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

@@ -33,6 +33,7 @@ export class MeetingService {
       scheduledAt,
       password,
       guestAccess,
+      approvalRequired
     } = createMeetingDto;
 
     this.validateScheduledAt(scheduledAt);
@@ -54,7 +55,8 @@ export class MeetingService {
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       guestAccess: guestAccess ?? true,
       status: MeetingStatus.SCHEDULED,
-    });
+      approvalRequired: approvalRequired ?? false
+        });
 
     return this.meetingRepository.save(meeting);
   }

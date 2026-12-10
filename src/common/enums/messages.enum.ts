@@ -31,4 +31,21 @@ export enum participantMessages {
   REMOVE_SUCCESS = 'شرکت‌کننده با موفقیت از جلسه حذف شد',
   HOST_CANNOT_LEAVE = 'میزبان نمی‌تواند از این مسیر خارج شود',
   FORBIDDEN = 'شما اجازه انجام این عملیات را ندارید',
+  APPROVAL_REQUIRED = 'برای ورود به این جلسه باید درخواست ارسال کنید',
+}
+
+export enum joinRequestMessages {
+  MEETING_NOT_FOUND = 'جلسه موردنظر پیدا نشد',
+  REQUEST_NOT_FOUND = 'درخواست ورود موردنظر پیدا نشد',
+  HOST_ONLY = 'فقط میزبان جلسه اجازه بررسی درخواست‌ها را دارد',
+  APPROVAL_NOT_REQUIRED = 'ورود به این جلسه نیاز به تأیید میزبان ندارد',
+  APPROVAL_REQUIRED = 'برای ورود به این جلسه باید درخواست ارسال کنید',
+  GUEST_ACCESS_DISABLED = 'امکان ورود مهمان به این جلسه وجود ندارد',
+  ALREADY_JOINED = 'شما قبلاً وارد این جلسه شده‌اید',
+  ALREADY_PENDING = 'درخواست ورود شما در انتظار بررسی است',
+  MEETING_ENDED = 'این جلسه به پایان رسیده است',
+  MEETING_FULL = 'ظرفیت جلسه تکمیل شده است',
+  REQUEST_NOT_PENDING = 'این درخواست قبلاً بررسی شده است',
+  APPROVE_SUCCESS = 'درخواست ورود با موفقیت تأیید شد',
+  REJECT_SUCCESS = 'درخواست ورود با موفقیت رد شد',
 }
