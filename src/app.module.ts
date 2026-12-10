@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { TypeOrmDbConfig } from './config/typeorm-db-config';
 import { UserModule } from './modules/user/user.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { MeetingModule } from './modules/meeting/meeting.module';
 
 @Module({
   imports: [
@@ -22,6 +23,8 @@ import { AuthModule } from './modules/auth/auth.module';
     UserModule,
 
     AuthModule,
+
+    MeetingModule,
   ],
 
 })
