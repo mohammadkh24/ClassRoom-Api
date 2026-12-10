@@ -18,3 +18,17 @@ export enum meetingMessages {
   SCHEDULED_AT_MUST_BE_FUTURE = 'زمان برگزاری جلسه باید در آینده باشد',
   DELETE_SUCCESS = 'جلسه با موفقیت حذف شد',
 }
+
+export enum participantMessages {
+  MEETING_NOT_FOUND = 'جلسه موردنظر پیدا نشد',
+  PARTICIPANT_NOT_FOUND = 'شرکت‌کننده موردنظر پیدا نشد',
+  ALREADY_JOINED = 'شما قبلاً وارد این جلسه شده‌اید',
+  MEETING_ENDED = 'این جلسه به پایان رسیده است',
+  MEETING_FULL = 'ظرفیت جلسه تکمیل شده است',
+  GUEST_ACCESS_DISABLED = 'امکان ورود مهمان به این جلسه وجود ندارد',
+  JOIN_SUCCESS = 'با موفقیت وارد جلسه شدید',
+  LEAVE_SUCCESS = 'با موفقیت از جلسه خارج شدید',
+  REMOVE_SUCCESS = 'شرکت‌کننده با موفقیت از جلسه حذف شد',
+  HOST_CANNOT_LEAVE = 'میزبان نمی‌تواند از این مسیر خارج شود',
+  FORBIDDEN = 'شما اجازه انجام این عملیات را ندارید',
+}

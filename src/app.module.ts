@@ -6,6 +6,7 @@ import { TypeOrmDbConfig } from './config/typeorm-db-config';
 import { UserModule } from './modules/user/user.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { MeetingModule } from './modules/meeting/meeting.module';
+import { ParticipantModule } from './modules/participant/participant.module';
 
 @Module({
   imports: [
@@ -25,6 +26,8 @@ import { MeetingModule } from './modules/meeting/meeting.module';
     AuthModule,
 
     MeetingModule,
+
+    ParticipantModule,
   ],
 
 })

@@ -1,4 +1,5 @@
 export enum entityName {
     User = 'users',
-    Meeting = 'meetings'
+    Meeting = 'meetings',
+    Participant = 'participantS'
 }
