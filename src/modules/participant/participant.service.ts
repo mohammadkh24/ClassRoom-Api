@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { createHash, randomBytes, randomUUID } from 'crypto';
 
 import { Participant } from './entities/participant.entity';
 import { Meeting } from '../meeting/entities/meeting.entity';
@@ -15,6 +14,7 @@ import { participantMessages } from 'src/common/enums/messages.enum';
 import { ParticipantStatus } from './enums/participant-status.enum';
 import { ParticipantRole } from './enums/participant-role.enum';
 import { ParticipantHelperService } from './services/participant-helper.service';
+import { GuestSessionService } from '../guest-session/guest-session.service';
 
 @Injectable()
 export class ParticipantService {
@@ -28,6 +28,8 @@ export class ParticipantService {
     private readonly dataSource: DataSource,
 
     private readonly helperService: ParticipantHelperService,
+
+    private readonly guestSessionService: GuestSessionService,
   ) {}
 
   async findAll(meetingId: string, requesterId: string) {
@@ -215,12 +217,8 @@ export class ParticipantService {
 
       await this.helperService.ensureCapacity(manager, meeting);
 
-      const guestId = randomUUID();
-      const guestToken = randomBytes(32).toString('hex');
-
-      const guestTokenHash = createHash('sha256')
-        .update(guestToken)
-        .digest('hex');
+      const { guestId, guestToken, guestTokenHash } =
+        this.guestSessionService.createCredentials();
 
       const participant = manager.create(Participant, {
         meetingId,

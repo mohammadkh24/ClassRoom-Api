@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 
 import { JoinRequest } from './entities/join-request.entity';
 import { Meeting } from '../meeting/entities/meeting.entity';
@@ -12,6 +12,7 @@ import { JoinRequestStatus } from './enums/join-request-status.enum';
 import { ParticipantRole } from '../participant/enums/participant-role.enum';
 
 import { JoinRequestHelperService } from './services/join-request-helper.service';
+import { GuestSessionService } from '../guest-session/guest-session.service';
 
 @Injectable()
 export class JoinRequestService {
@@ -23,6 +24,8 @@ export class JoinRequestService {
     private readonly participantRepository: Repository<Participant>,
 
     private readonly helperService: JoinRequestHelperService,
+
+    private readonly guestSessionService: GuestSessionService,
 
     private readonly dataSource: DataSource,
   ) {}
@@ -133,17 +136,35 @@ export class JoinRequestService {
 
       this.helperService.ensureRequestPending(request);
 
+      let guestSession: {
+        guestId: string;
+        guestToken: string;
+      } | null = null;
+
       if (request.userId) {
         await this.approveUserRequest(manager, meeting, request);
       } else {
-        await this.approveGuestRequest(manager, meeting, request);
+        guestSession = await this.approveGuestRequest(
+          manager,
+          meeting,
+          request,
+        );
       }
 
       request.status = JoinRequestStatus.APPROVED;
       request.reviewedBy = hostId;
       request.reviewedAt = new Date();
 
-      return manager.save(JoinRequest, request);
+      const savedRequest = await manager.save(JoinRequest, request);
+
+      if (guestSession) {
+        return {
+          request: savedRequest,
+          guestSession,
+        };
+      }
+
+      return savedRequest;
     });
   }
 
@@ -173,7 +194,7 @@ export class JoinRequestService {
   }
 
   private async approveUserRequest(
-    manager: import('typeorm').EntityManager,
+    manager: EntityManager,
     meeting: Meeting,
     request: JoinRequest,
   ) {
@@ -219,7 +240,7 @@ export class JoinRequestService {
   }
 
   private async approveGuestRequest(
-    manager: import('typeorm').EntityManager,
+    manager: EntityManager,
     meeting: Meeting,
     request: JoinRequest,
   ) {
@@ -227,16 +248,29 @@ export class JoinRequestService {
       request.guestName ?? '',
     );
 
+    this.helperService.ensureGuestAccess(meeting);
+
     await this.helperService.ensureCapacity(manager, meeting);
+
+    const { guestId, guestToken, guestTokenHash } =
+      this.guestSessionService.createCredentials();
 
     const participant = manager.create(Participant, {
       meetingId: meeting.id,
       userId: null,
+      guestId,
+      guestTokenHash,
       guestName: normalizedGuestName,
       role: ParticipantRole.PARTICIPANT,
       status: ParticipantStatus.JOINED,
     });
 
-    await manager.save(Participant, participant);
+    const savedParticipant = await manager.save(Participant, participant);
+
+    return {
+      participant: savedParticipant,
+      guestId,
+      guestToken,
+    };
   }
 }

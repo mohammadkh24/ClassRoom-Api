@@ -1,17 +1,21 @@
-
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { Participant } from './entities/participant.entity';
+import { Meeting } from '../meeting/entities/meeting.entity';
+
 import { ParticipantController } from './participant.controller';
 import { ParticipantService } from './participant.service';
-import { Meeting } from '../meeting/entities/meeting.entity';
 import { ParticipantHelperService } from './services/participant-helper.service';
+import { GuestSessionModule } from '../guest-session/guest-session.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Participant , Meeting])],
+  imports: [
+    TypeOrmModule.forFeature([Participant, Meeting]),
+    GuestSessionModule,
+  ],
   controllers: [ParticipantController],
-  providers: [ParticipantService , ParticipantHelperService],
+  providers: [ParticipantService, ParticipantHelperService],
   exports: [ParticipantService],
 })
 export class ParticipantModule {}
