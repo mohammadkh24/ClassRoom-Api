@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -12,11 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 
 import { MeetingService } from './meeting.service';
@@ -38,9 +33,7 @@ interface AuthenticatedRequest extends Request {
 @UseGuards(JwtAuthGuard)
 @Controller('meetings')
 export class MeetingController {
-  constructor(
-    private readonly meetingService: MeetingService,
-  ) {}
+  constructor(private readonly meetingService: MeetingService) {}
 
   @Post()
   @ApiOperation({ summary: 'Create a new meeting' })
@@ -48,22 +41,13 @@ export class MeetingController {
     @Req() req: AuthenticatedRequest,
     @Body() createMeetingDto: CreateMeetingDto,
   ) {
-    return this.meetingService.create(
-      req.user.userId,
-      createMeetingDto,
-    );
+    return this.meetingService.create(req.user.userId, createMeetingDto);
   }
 
   @Get()
   @ApiOperation({ summary: 'Get all hosted meetings' })
-  findAll(
-    @Req() req: AuthenticatedRequest,
-    @Query() query: MeetingQueryDto,
-  ) {
-    return this.meetingService.findAll(
-      req.user.userId,
-      query,
-    );
+  findAll(@Req() req: AuthenticatedRequest, @Query() query: MeetingQueryDto) {
+    return this.meetingService.findAll(req.user.userId, query);
   }
 
   @Get(':id')
@@ -72,10 +56,7 @@ export class MeetingController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.meetingService.findOne(
-      id,
-      req.user.userId,
-    );
+    return this.meetingService.findOne(id, req.user.userId);
   }
 
   @Patch(':id')
@@ -85,11 +66,7 @@ export class MeetingController {
     @Req() req: AuthenticatedRequest,
     @Body() updateMeetingDto: UpdateMeetingDto,
   ) {
-    return this.meetingService.update(
-      id,
-      req.user.userId,
-      updateMeetingDto,
-    );
+    return this.meetingService.update(id, req.user.userId, updateMeetingDto);
   }
 
   @Delete(':id')
@@ -98,9 +75,24 @@ export class MeetingController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.meetingService.remove(
-      id,
-      req.user.userId,
-    );
+    return this.meetingService.remove(id, req.user.userId);
+  }
+
+  @Patch(':id/start')
+  @ApiOperation({ summary: 'Start a scheduled meeting' })
+  startMeeting(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.meetingService.startMeeting(id, req.user.userId);
+  }
+
+  @Patch(':id/end')
+  @ApiOperation({ summary: 'End a live meeting' })
+  endMeeting(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.meetingService.endMeeting(id, req.user.userId);
   }
 }
