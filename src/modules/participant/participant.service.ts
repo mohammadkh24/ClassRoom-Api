@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ForbiddenException,
@@ -5,10 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { Participant } from './entities/participant.entity';
 import { Meeting } from '../meeting/entities/meeting.entity';
+
 import { participantMessages } from 'src/common/enums/messages.enum';
 import { MeetingStatus } from '../meeting/enums/meeting-status.enum';
 import { ParticipantStatus } from './enums/participant-status.enum';
@@ -22,6 +24,8 @@ export class ParticipantService {
 
     @InjectRepository(Meeting)
     private readonly meetingRepository: Repository<Meeting>,
+
+    private readonly dataSource: DataSource,
   ) {}
 
   async findAll(meetingId: string, requesterId: string) {
@@ -30,7 +34,9 @@ export class ParticipantService {
     });
 
     if (!meeting) {
-      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
+      throw new NotFoundException(
+        participantMessages.MEETING_NOT_FOUND,
+      );
     }
 
     const isHost = meeting.hostId === requesterId;
@@ -44,7 +50,9 @@ export class ParticipantService {
     });
 
     if (!isHost && !isParticipant) {
-      throw new ForbiddenException(participantMessages.FORBIDDEN);
+      throw new ForbiddenException(
+        participantMessages.FORBIDDEN,
+      );
     }
 
     return this.participantRepository.find({
@@ -67,62 +75,56 @@ export class ParticipantService {
   }
 
   async joinMeeting(meetingId: string, userId: string) {
-    const meeting = await this.meetingRepository.findOne({
-      where: { id: meetingId },
+    return this.dataSource.transaction(async (manager) => {
+      const meeting = await manager.findOne(Meeting, {
+        where: { id: meetingId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!meeting) {
+        throw new NotFoundException(
+          participantMessages.MEETING_NOT_FOUND,
+        );
+      }
+
+      this.ensureMeetingCanBeJoined(meeting);
+
+      if (meeting.approvalRequired) {
+        throw new BadRequestException(
+          participantMessages.APPROVAL_REQUIRED,
+        );
+      }
+
+      let participant = await manager.findOne(Participant, {
+        where: { meetingId, userId },
+      });
+
+      if (participant?.status === ParticipantStatus.JOINED) {
+        throw new BadRequestException(
+          participantMessages.ALREADY_JOINED,
+        );
+      }
+
+      await this.ensureCapacity(manager, meeting);
+
+      if (participant) {
+        participant.status = ParticipantStatus.JOINED;
+        participant.joinedAt = new Date();
+        participant.leftAt = null;
+      } else {
+        participant = manager.create(Participant, {
+          meetingId,
+          userId,
+          role:
+            meeting.hostId === userId
+              ? ParticipantRole.HOST
+              : ParticipantRole.PARTICIPANT,
+          status: ParticipantStatus.JOINED,
+        });
+      }
+
+      return manager.save(Participant, participant);
     });
-
-    if (!meeting) {
-      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
-    }
-
-    if (meeting.approvalRequired) {
-      throw new BadRequestException(
-        participantMessages.APPROVAL_REQUIRED,
-      );
-    }
-
-    if (
-      meeting.status === MeetingStatus.ENDED ||
-      meeting.status === MeetingStatus.CANCELLED
-    ) {
-      throw new BadRequestException(participantMessages.MEETING_ENDED);
-    }
-
-    const existingParticipant = await this.participantRepository.findOne({
-      where: { meetingId, userId },
-    });
-
-    if (existingParticipant?.status === ParticipantStatus.JOINED) {
-      throw new BadRequestException(participantMessages.ALREADY_JOINED);
-    }
-
-    const participantCount = await this.participantRepository.count({
-      where: {
-        meetingId,
-        status: ParticipantStatus.JOINED,
-      },
-    });
-
-    if (participantCount >= meeting.maxParticipants) {
-      throw new BadRequestException(participantMessages.MEETING_FULL);
-    }
-
-    if (existingParticipant) {
-      existingParticipant.status = ParticipantStatus.JOINED;
-      existingParticipant.joinedAt = new Date();
-      existingParticipant.leftAt = null;
-
-      return this.participantRepository.save(existingParticipant);
-    }
-
-    const participant = this.participantRepository.create({
-      meetingId,
-      userId,
-      role: ParticipantRole.PARTICIPANT,
-      status: ParticipantStatus.JOINED,
-    });
-
-    return this.participantRepository.save(participant);
   }
 
   async leaveMeeting(meetingId: string, userId: string) {
@@ -131,15 +133,21 @@ export class ParticipantService {
     });
 
     if (!participant) {
-      throw new NotFoundException(participantMessages.PARTICIPANT_NOT_FOUND);
+      throw new NotFoundException(
+        participantMessages.PARTICIPANT_NOT_FOUND,
+      );
     }
 
     if (participant.role === ParticipantRole.HOST) {
-      throw new ForbiddenException(participantMessages.HOST_CANNOT_LEAVE);
+      throw new ForbiddenException(
+        participantMessages.HOST_CANNOT_LEAVE,
+      );
     }
 
-    if (participant.status === ParticipantStatus.LEFT) {
-      throw new BadRequestException(participantMessages.PARTICIPANT_NOT_FOUND);
+    if (participant.status !== ParticipantStatus.JOINED) {
+      throw new BadRequestException(
+        participantMessages.PARTICIPANT_NOT_FOUND,
+      );
     }
 
     participant.status = ParticipantStatus.LEFT;
@@ -158,11 +166,15 @@ export class ParticipantService {
     });
 
     if (!meeting) {
-      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
+      throw new NotFoundException(
+        participantMessages.MEETING_NOT_FOUND,
+      );
     }
 
     if (meeting.hostId !== hostId) {
-      throw new ForbiddenException(participantMessages.FORBIDDEN);
+      throw new ForbiddenException(
+        participantMessages.FORBIDDEN,
+      );
     }
 
     const participant = await this.participantRepository.findOne({
@@ -173,11 +185,21 @@ export class ParticipantService {
     });
 
     if (!participant) {
-      throw new NotFoundException(participantMessages.PARTICIPANT_NOT_FOUND);
+      throw new NotFoundException(
+        participantMessages.PARTICIPANT_NOT_FOUND,
+      );
     }
 
     if (participant.role === ParticipantRole.HOST) {
-      throw new BadRequestException(participantMessages.HOST_CANNOT_LEAVE);
+      throw new BadRequestException(
+        participantMessages.HOST_CANNOT_LEAVE,
+      );
+    }
+
+    if (participant.status !== ParticipantStatus.JOINED) {
+      throw new BadRequestException(
+        participantMessages.PARTICIPANT_NOT_FOUND,
+      );
     }
 
     participant.status = ParticipantStatus.REMOVED;
@@ -187,44 +209,77 @@ export class ParticipantService {
   }
 
   async joinAsGuest(meetingId: string, guestName: string) {
-    const meeting = await this.meetingRepository.findOne({
-      where: { id: meetingId },
+    return this.dataSource.transaction(async (manager) => {
+      const meeting = await manager.findOne(Meeting, {
+        where: { id: meetingId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!meeting) {
+        throw new NotFoundException(
+          participantMessages.MEETING_NOT_FOUND,
+        );
+      }
+
+      this.ensureMeetingCanBeJoined(meeting);
+
+      if (meeting.approvalRequired) {
+        throw new BadRequestException(
+          participantMessages.APPROVAL_REQUIRED,
+        );
+      }
+
+      if (!meeting.guestAccess) {
+        throw new ForbiddenException(
+          participantMessages.GUEST_ACCESS_DISABLED,
+        );
+      }
+
+      const normalizedGuestName = guestName.trim();
+
+      if (normalizedGuestName.length < 2 || normalizedGuestName.length > 100) {
+        throw new BadRequestException(
+          'نام مهمان باید بین ۲ تا ۱۰۰ کاراکتر باشد',
+        );
+      }
+
+      await this.ensureCapacity(manager, meeting);
+
+      const participant = manager.create(Participant, {
+        meetingId,
+        userId: null,
+        guestName: normalizedGuestName,
+        role: ParticipantRole.PARTICIPANT,
+        status: ParticipantStatus.JOINED,
+      });
+
+      return manager.save(Participant, participant);
     });
+  }
 
-    if (!meeting) {
-      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
-    }
-
+  private ensureMeetingCanBeJoined(meeting: Meeting) {
     if (
       meeting.status === MeetingStatus.ENDED ||
       meeting.status === MeetingStatus.CANCELLED
     ) {
-      throw new BadRequestException(participantMessages.MEETING_ENDED);
+      throw new BadRequestException(
+        participantMessages.MEETING_ENDED,
+      );
     }
+  }
 
-    if (!meeting.guestAccess) {
-      throw new ForbiddenException(participantMessages.GUEST_ACCESS_DISABLED);
-    }
-
-    const participantCount = await this.participantRepository.count({
+  private async ensureCapacity(manager: any, meeting: Meeting) {
+    const participantCount = await manager.count(Participant, {
       where: {
-        meetingId,
+        meetingId: meeting.id,
         status: ParticipantStatus.JOINED,
       },
     });
 
     if (participantCount >= meeting.maxParticipants) {
-      throw new BadRequestException(participantMessages.MEETING_FULL);
+      throw new BadRequestException(
+        participantMessages.MEETING_FULL,
+      );
     }
-
-    const participant = this.participantRepository.create({
-      meetingId,
-      userId: null,
-      guestName,
-      role: ParticipantRole.PARTICIPANT,
-      status: ParticipantStatus.JOINED,
-    });
-
-    return this.participantRepository.save(participant);
   }
 }

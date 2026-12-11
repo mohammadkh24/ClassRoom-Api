@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
@@ -33,69 +28,67 @@ export class JoinRequestService {
   ) {}
 
   async createForUser(meetingId: string, userId: string) {
-    const meeting = await this.helperService.getMeetingOrFail(meetingId);
+    return this.dataSource.transaction(async (manager) => {
+      const meeting = await this.helperService.getLockedMeeting(
+        manager,
+        meetingId,
+      );
 
-    this.helperService.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureApprovalRequired(meeting);
 
-    if (!meeting.approvalRequired) {
-      throw new BadRequestException(joinRequestMessages.APPROVAL_NOT_REQUIRED);
-    }
-
-    const existingParticipant = await this.participantRepository.findOne({
-      where: {
+      await this.helperService.ensureNotAlreadyJoined(
+        manager,
         meetingId,
         userId,
-        status: ParticipantStatus.JOINED,
-      },
-    });
+      );
 
-    if (existingParticipant) {
-      throw new BadRequestException(joinRequestMessages.ALREADY_JOINED);
-    }
-
-    const existingRequest = await this.joinRequestRepository.findOne({
-      where: {
+      await this.helperService.ensureNoPendingUserRequest(
+        manager,
         meetingId,
         userId,
-        status: JoinRequestStatus.PENDING,
-      },
-    });
+      );
 
-    if (existingRequest) {
-      throw new BadRequestException(joinRequestMessages.ALREADY_PENDING);
-    }
-
-    return this.joinRequestRepository.save(
-      this.joinRequestRepository.create({
+      const request = manager.create(JoinRequest, {
         meetingId,
         userId,
         guestName: null,
         status: JoinRequestStatus.PENDING,
-      }),
-    );
+      });
+
+      return manager.save(JoinRequest, request);
+    });
   }
 
   async createForGuest(meetingId: string, guestName: string) {
-    const meeting = await this.helperService.getMeetingOrFail(meetingId);
+    return this.dataSource.transaction(async (manager) => {
+      const meeting = await this.helperService.getLockedMeeting(
+        manager,
+        meetingId,
+      );
 
-    this.helperService.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureApprovalRequired(meeting);
+      this.helperService.ensureGuestAccess(meeting);
 
-    if (!meeting.approvalRequired) {
-      throw new BadRequestException(joinRequestMessages.APPROVAL_NOT_REQUIRED);
-    }
+      const normalizedGuestName =
+        this.helperService.ensureValidGuestName(guestName);
 
-    if (!meeting.guestAccess) {
-      throw new ForbiddenException(joinRequestMessages.GUEST_ACCESS_DISABLED);
-    }
+      await this.helperService.ensureNoPendingGuestRequest(
+        manager,
+        meetingId,
+        normalizedGuestName,
+      );
 
-    return this.joinRequestRepository.save(
-      this.joinRequestRepository.create({
+      const request = manager.create(JoinRequest, {
         meetingId,
         userId: null,
-        guestName,
+        guestName: normalizedGuestName,
         status: JoinRequestStatus.PENDING,
-      }),
-    );
+      });
+
+      return manager.save(JoinRequest, request);
+    });
   }
 
   async findPending(meetingId: string, hostId: string) {
@@ -123,76 +116,27 @@ export class JoinRequestService {
 
   async approve(meetingId: string, requestId: string, hostId: string) {
     return this.dataSource.transaction(async (manager) => {
-      const meeting = await manager.findOne(Meeting, {
-        where: { id: meetingId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!meeting) {
-        throw new NotFoundException(joinRequestMessages.MEETING_NOT_FOUND);
-      }
+      const meeting = await this.helperService.getLockedMeeting(
+        manager,
+        meetingId,
+      );
 
       this.helperService.ensureHost(meeting, hostId);
       this.helperService.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureApprovalRequired(meeting);
 
-      const request = await manager.findOne(JoinRequest, {
-        where: {
-          id: requestId,
-          meetingId,
-        },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!request) {
-        throw new NotFoundException(joinRequestMessages.REQUEST_NOT_FOUND);
-      }
+      const request = await this.helperService.ensureRequestExists(
+        manager,
+        meetingId,
+        requestId,
+      );
 
       this.helperService.ensureRequestPending(request);
 
-      const participantCount = await manager.count(Participant, {
-        where: {
-          meetingId,
-          status: ParticipantStatus.JOINED,
-        },
-      });
-
-      if (participantCount >= meeting.maxParticipants) {
-        throw new BadRequestException(joinRequestMessages.MEETING_FULL);
-      }
-
       if (request.userId) {
-        let participant = await manager.findOne(Participant, {
-          where: {
-            meetingId,
-            userId: request.userId,
-          },
-        });
-
-        if (participant) {
-          participant.status = ParticipantStatus.JOINED;
-          participant.joinedAt = new Date();
-          participant.leftAt = null;
-        } else {
-          participant = manager.create(Participant, {
-            meetingId,
-            userId: request.userId,
-            guestName: null,
-            role: ParticipantRole.PARTICIPANT,
-            status: ParticipantStatus.JOINED,
-          });
-        }
-
-        await manager.save(Participant, participant);
+        await this.approveUserRequest(manager, meeting, request);
       } else {
-        const participant = manager.create(Participant, {
-          meetingId,
-          userId: null,
-          guestName: request.guestName,
-          role: ParticipantRole.PARTICIPANT,
-          status: ParticipantStatus.JOINED,
-        });
-
-        await manager.save(Participant, participant);
+        await this.approveGuestRequest(manager, meeting, request);
       }
 
       request.status = JoinRequestStatus.APPROVED;
@@ -204,21 +148,95 @@ export class JoinRequestService {
   }
 
   async reject(meetingId: string, requestId: string, hostId: string) {
-    const meeting = await this.helperService.getMeetingOrFail(meetingId);
+    return this.dataSource.transaction(async (manager) => {
+      const meeting = await this.helperService.getLockedMeeting(
+        manager,
+        meetingId,
+      );
 
-    this.helperService.ensureHost(meeting, hostId);
+      this.helperService.ensureHost(meeting, hostId);
 
-    const request = await this.helperService.getRequestOrFail(
-      meetingId,
-      requestId,
+      const request = await this.helperService.ensureRequestExists(
+        manager,
+        meetingId,
+        requestId,
+      );
+
+      this.helperService.ensureRequestPending(request);
+
+      request.status = JoinRequestStatus.REJECTED;
+      request.reviewedBy = hostId;
+      request.reviewedAt = new Date();
+
+      return manager.save(JoinRequest, request);
+    });
+  }
+
+  private async approveUserRequest(
+    manager: import('typeorm').EntityManager,
+    meeting: Meeting,
+    request: JoinRequest,
+  ) {
+    if (!request.userId) {
+      throw new BadRequestException('شناسه کاربر معتبر نیست');
+    }
+
+    const userId = request.userId;
+
+    await this.helperService.ensureNotAlreadyJoined(
+      manager,
+      meeting.id,
+      userId,
     );
 
-    this.helperService.ensureRequestPending(request);
+    await this.helperService.ensureCapacity(manager, meeting);
 
-    request.status = JoinRequestStatus.REJECTED;
-    request.reviewedBy = hostId;
-    request.reviewedAt = new Date();
+    const participant = await manager.findOne(Participant, {
+      where: {
+        meetingId: meeting.id,
+        userId,
+      },
+    });
 
-    return this.joinRequestRepository.save(request);
+    if (participant) {
+      participant.status = ParticipantStatus.JOINED;
+      participant.joinedAt = new Date();
+      participant.leftAt = null;
+
+      await manager.save(Participant, participant);
+      return;
+    }
+
+    const newParticipant = manager.create(Participant, {
+      meetingId: meeting.id,
+      userId,
+      guestName: null,
+      role: ParticipantRole.PARTICIPANT,
+      status: ParticipantStatus.JOINED,
+    });
+
+    await manager.save(Participant, newParticipant);
+  }
+
+  private async approveGuestRequest(
+    manager: import('typeorm').EntityManager,
+    meeting: Meeting,
+    request: JoinRequest,
+  ) {
+    const normalizedGuestName = this.helperService.ensureValidGuestName(
+      request.guestName ?? '',
+    );
+
+    await this.helperService.ensureCapacity(manager, meeting);
+
+    const participant = manager.create(Participant, {
+      meetingId: meeting.id,
+      userId: null,
+      guestName: normalizedGuestName,
+      role: ParticipantRole.PARTICIPANT,
+      status: ParticipantStatus.JOINED,
+    });
+
+    await manager.save(Participant, participant);
   }
 }
