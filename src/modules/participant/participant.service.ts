@@ -144,6 +144,39 @@ export class ParticipantService {
     return this.participantRepository.save(participant);
   }
 
+  async leaveAsGuest(meetingId: string, guestId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const participant = await manager.findOne(Participant, {
+        where: {
+          meetingId,
+          guestId,
+        },
+        lock: {
+          mode: 'pessimistic_write',
+        },
+      });
+
+      if (!participant) {
+        throw new NotFoundException(participantMessages.PARTICIPANT_NOT_FOUND);
+      }
+
+      if (participant.status !== ParticipantStatus.JOINED) {
+        throw new BadRequestException(
+          participantMessages.PARTICIPANT_NOT_FOUND,
+        );
+      }
+
+      participant.status = ParticipantStatus.LEFT;
+      participant.leftAt = new Date();
+
+      const savedParticipant = await manager.save(Participant, participant);
+
+      const { guestTokenHash: _, ...safeParticipant } = savedParticipant;
+
+      return safeParticipant;
+    });
+  }
+
   async removeParticipant(
     meetingId: string,
     participantId: string,

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   ParseUUIDPipe,
@@ -9,16 +10,16 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 
 import { ParticipantService } from './participant.service';
 import { JoinGuestDto } from './dto/join-guest.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import {
+  GuestAuthGuard,
+  GuestAuthenticatedRequest,
+} from '../../common/guards/guest-auth.guard';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -30,9 +31,7 @@ interface AuthenticatedRequest extends Request {
 @ApiTags('Participants')
 @Controller('meetings/:meetingId/participants')
 export class ParticipantController {
-  constructor(
-    private readonly participantService: ParticipantService,
-  ) {}
+  constructor(private readonly participantService: ParticipantService) {}
 
   @Post('join')
   @UseGuards(JwtAuthGuard)
@@ -42,10 +41,7 @@ export class ParticipantController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.participantService.joinMeeting(
-      meetingId,
-      req.user.userId,
-    );
+    return this.participantService.joinMeeting(meetingId, req.user.userId);
   }
 
   @Post('join/guest')
@@ -54,10 +50,7 @@ export class ParticipantController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
     @Body() dto: JoinGuestDto,
   ) {
-    return this.participantService.joinAsGuest(
-      meetingId,
-      dto.guestName,
-    );
+    return this.participantService.joinAsGuest(meetingId, dto.guestName);
   }
 
   @Post('leave')
@@ -68,10 +61,22 @@ export class ParticipantController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.participantService.leaveMeeting(
-      meetingId,
-      req.user.userId,
-    );
+    return this.participantService.leaveMeeting(meetingId, req.user.userId);
+  }
+
+  @Post('leave/guest')
+  @UseGuards(GuestAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Leave a meeting as a guest' })
+  leaveAsGuest(
+    @Param('meetingId', ParseUUIDPipe) meetingId: string,
+    @Req() req: GuestAuthenticatedRequest,
+  ) {
+    if (req.guest.meetingId !== meetingId) {
+      throw new ForbiddenException('شما به این جلسه دسترسی ندارید.');
+    }
+
+    return this.participantService.leaveAsGuest(meetingId, req.guest.guestId);
   }
 
   @Get()
@@ -82,10 +87,7 @@ export class ParticipantController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.participantService.findAll(
-      meetingId,
-      req.user.userId,
-    );
+    return this.participantService.findAll(meetingId, req.user.userId);
   }
 
   @Delete(':participantId')
