@@ -90,6 +90,21 @@ export class ParticipantController {
     return this.participantService.findAll(meetingId, req.user.userId);
   }
 
+  @Get('guest')
+  @UseGuards(GuestAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get active meeting participants as a guest' })
+  findAllAsGuest(
+    @Param('meetingId', ParseUUIDPipe) meetingId: string,
+    @Req() req: GuestAuthenticatedRequest,
+  ) {
+    if (req.guest.meetingId !== meetingId) {
+      throw new ForbiddenException('شما به این جلسه دسترسی ندارید.');
+    }
+
+    return this.participantService.findAllAsGuest(meetingId, req.guest.guestId);
+  }
+
   @Delete(':participantId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

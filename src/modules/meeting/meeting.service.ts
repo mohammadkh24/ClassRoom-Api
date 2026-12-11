@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -46,9 +45,7 @@ export class MeetingService {
     const roomName = `meeting-${randomUUID()}`;
     const joinCode = randomBytes(4).toString('hex').toUpperCase();
 
-    const passwordHash = password
-      ? await bcrypt.hash(password, 12)
-      : null;
+    const passwordHash = password ? await bcrypt.hash(password, 12) : null;
 
     const meeting = this.meetingRepository.create({
       hostId,
@@ -103,24 +100,73 @@ export class MeetingService {
     return meeting;
   }
 
-  // Update a scheduled meeting
-  async update(
-    id: string,
-    hostId: string,
-    updateMeetingDto: UpdateMeetingDto,
+  async findOneAsGuest(
+    meetingId: string,
+    guestId: string,
+    authenticatedMeetingId: string,
   ) {
+    if (meetingId !== authenticatedMeetingId) {
+      throw new ForbiddenException('شما به این جلسه دسترسی ندارید.');
+    }
+
+    const participant = await this.dataSource
+      .getRepository(Participant)
+      .findOne({
+        where: {
+          meetingId,
+          guestId,
+          status: ParticipantStatus.JOINED,
+        },
+        select: {
+          id: true,
+          guestId: true,
+          guestName: true,
+          role: true,
+          status: true,
+          joinedAt: true,
+        },
+      });
+
+    if (!participant) {
+      throw new ForbiddenException('شما دیگر عضو فعال این جلسه نیستید.');
+    }
+
+    const meeting = await this.meetingRepository.findOne({
+      where: {
+        id: meetingId,
+        status: MeetingStatus.LIVE,
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        status: true,
+        scheduledAt: true,
+        startedAt: true,
+        endedAt: true,
+        maxParticipants: true,
+      },
+    });
+
+    if (!meeting) {
+      throw new NotFoundException('جلسه پیدا نشد یا دیگر فعال نیست.');
+    }
+
+    return {
+      meeting,
+      participant,
+    };
+  }
+
+  // Update a scheduled meeting
+  async update(id: string, hostId: string, updateMeetingDto: UpdateMeetingDto) {
     const meeting = await this.getMeetingOrFail(id);
 
     this.ensureHost(meeting, hostId);
     this.ensureMeetingCanBeUpdated(meeting);
 
-    const {
-      title,
-      description,
-      scheduledAt,
-      password,
-      guestAccess,
-    } = updateMeetingDto;
+    const { title, description, scheduledAt, password, guestAccess } =
+      updateMeetingDto;
 
     if (scheduledAt !== undefined) {
       this.validateScheduledAt(scheduledAt);
@@ -178,9 +224,7 @@ export class MeetingService {
       this.ensureHost(meeting, hostId);
 
       if (meeting.status !== MeetingStatus.SCHEDULED) {
-        throw new BadRequestException(
-          meetingMessages.ONLY_SCHEDULED_CAN_START,
-        );
+        throw new BadRequestException(meetingMessages.ONLY_SCHEDULED_CAN_START);
       }
 
       let participant = await participantRepository.findOne({
@@ -237,9 +281,7 @@ export class MeetingService {
       this.ensureHost(meeting, hostId);
 
       if (meeting.status !== MeetingStatus.LIVE) {
-        throw new BadRequestException(
-          meetingMessages.ONLY_LIVE_CAN_END,
-        );
+        throw new BadRequestException(meetingMessages.ONLY_LIVE_CAN_END);
       }
 
       const endedAt = new Date();
@@ -283,27 +325,20 @@ export class MeetingService {
   // Ensure that the authenticated user is the meeting host
   private ensureHost(meeting: Meeting, hostId: string) {
     if (meeting.hostId !== hostId) {
-      throw new ForbiddenException(
-        meetingMessages.UPDATE_FORBIDDEN,
-      );
+      throw new ForbiddenException(meetingMessages.UPDATE_FORBIDDEN);
     }
   }
 
   // Ensure that the meeting is still editable
   private ensureMeetingCanBeUpdated(meeting: Meeting) {
     if (meeting.status !== MeetingStatus.SCHEDULED) {
-      throw new BadRequestException(
-        meetingMessages.ONLY_SCHEDULED_CAN_UPDATE,
-      );
+      throw new BadRequestException(meetingMessages.ONLY_SCHEDULED_CAN_UPDATE);
     }
   }
 
   // Validate scheduled meeting time
   private validateScheduledAt(scheduledAt?: string) {
-    if (
-      scheduledAt &&
-      new Date(scheduledAt).getTime() <= Date.now()
-    ) {
+    if (scheduledAt && new Date(scheduledAt).getTime() <= Date.now()) {
       throw new BadRequestException(
         meetingMessages.SCHEDULED_AT_MUST_BE_FUTURE,
       );

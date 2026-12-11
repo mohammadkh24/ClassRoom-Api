@@ -15,6 +15,7 @@ import { ParticipantStatus } from './enums/participant-status.enum';
 import { ParticipantRole } from './enums/participant-role.enum';
 import { ParticipantHelperService } from './services/participant-helper.service';
 import { GuestSessionService } from '../guest-session/guest-session.service';
+import { MeetingStatus } from '../meeting/enums/meeting-status.enum';
 
 @Injectable()
 export class ParticipantService {
@@ -55,6 +56,57 @@ export class ParticipantService {
       throw new ForbiddenException(participantMessages.FORBIDDEN);
     }
 
+    return this.participantRepository.find({
+      where: {
+        meetingId,
+        status: ParticipantStatus.JOINED,
+      },
+      select: {
+        id: true,
+        userId: true,
+        guestName: true,
+        role: true,
+        status: true,
+        joinedAt: true,
+      },
+      order: {
+        joinedAt: 'ASC',
+      },
+    });
+  }
+
+  async findAllAsGuest(meetingId: string, guestId: string) {
+    const meeting = await this.meetingRepository.findOne({
+      where: { id: meetingId },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
+  
+    if (!meeting) {
+      throw new NotFoundException('جلسه مورد نظر یافت نشد.');
+    }
+  
+    if (meeting.status !== MeetingStatus.LIVE) {
+      throw new BadRequestException('این جلسه در حال برگزاری نیست.');
+    }
+  
+    const guest = await this.participantRepository.findOne({
+      where: {
+        meetingId,
+        guestId,
+        status: ParticipantStatus.JOINED,
+      },
+      select: {
+        id: true,
+      },
+    });
+  
+    if (!guest) {
+      throw new ForbiddenException('شما به این جلسه دسترسی ندارید.');
+    }
+  
     return this.participantRepository.find({
       where: {
         meetingId,
