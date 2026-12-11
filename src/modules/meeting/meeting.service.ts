@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { randomBytes, randomUUID } from 'crypto';
 import * as bcrypt from 'bcrypt';
 
@@ -16,6 +16,10 @@ import { UpdateMeetingDto } from './dto/update-meeting.dto';
 import { MeetingQueryDto } from './dto/meeting-query.dto';
 
 import { MeetingStatus } from './enums/meeting-status.enum';
+import { Participant } from '../participant/entities/participant.entity';
+import { ParticipantRole } from '../participant/enums/participant-role.enum';
+import { ParticipantStatus } from '../participant/enums/participant-status.enum';
+
 import { meetingMessages } from 'src/common/enums/messages.enum';
 
 @Injectable()
@@ -23,6 +27,7 @@ export class MeetingService {
   constructor(
     @InjectRepository(Meeting)
     private readonly meetingRepository: Repository<Meeting>,
+    private readonly dataSource: DataSource,
   ) {}
 
   // Create a new meeting
@@ -33,7 +38,7 @@ export class MeetingService {
       scheduledAt,
       password,
       guestAccess,
-      approvalRequired
+      approvalRequired,
     } = createMeetingDto;
 
     this.validateScheduledAt(scheduledAt);
@@ -55,8 +60,8 @@ export class MeetingService {
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       guestAccess: guestAccess ?? true,
       status: MeetingStatus.SCHEDULED,
-      approvalRequired: approvalRequired ?? false
-        });
+      approvalRequired: approvalRequired ?? false,
+    });
 
     return this.meetingRepository.save(meeting);
   }
@@ -153,6 +158,113 @@ export class MeetingService {
     return {
       message: meetingMessages.DELETE_SUCCESS,
     };
+  }
+
+  // Start a meeting and register its host as a participant
+  async startMeeting(id: string, hostId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const meetingRepository = manager.getRepository(Meeting);
+      const participantRepository = manager.getRepository(Participant);
+
+      const meeting = await meetingRepository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!meeting) {
+        throw new NotFoundException(meetingMessages.NOT_FOUND);
+      }
+
+      this.ensureHost(meeting, hostId);
+
+      if (meeting.status !== MeetingStatus.SCHEDULED) {
+        throw new BadRequestException(
+          meetingMessages.ONLY_SCHEDULED_CAN_START,
+        );
+      }
+
+      let participant = await participantRepository.findOne({
+        where: {
+          meetingId: meeting.id,
+          userId: hostId,
+        },
+      });
+
+      if (participant) {
+        participant.role = ParticipantRole.HOST;
+        participant.status = ParticipantStatus.JOINED;
+        participant.joinedAt = new Date();
+        participant.leftAt = null;
+      } else {
+        participant = participantRepository.create({
+          meetingId: meeting.id,
+          userId: hostId,
+          role: ParticipantRole.HOST,
+          status: ParticipantStatus.JOINED,
+          joinedAt: new Date(),
+        });
+      }
+
+      await participantRepository.save(participant);
+
+      meeting.status = MeetingStatus.LIVE;
+      meeting.startedAt = new Date();
+
+      await meetingRepository.save(meeting);
+
+      return {
+        message: meetingMessages.START_SUCCESS,
+        meeting,
+      };
+    });
+  }
+
+  // End a live meeting and mark all active participants as left
+  async endMeeting(id: string, hostId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const meetingRepository = manager.getRepository(Meeting);
+      const participantRepository = manager.getRepository(Participant);
+
+      const meeting = await meetingRepository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!meeting) {
+        throw new NotFoundException(meetingMessages.NOT_FOUND);
+      }
+
+      this.ensureHost(meeting, hostId);
+
+      if (meeting.status !== MeetingStatus.LIVE) {
+        throw new BadRequestException(
+          meetingMessages.ONLY_LIVE_CAN_END,
+        );
+      }
+
+      const endedAt = new Date();
+
+      await participantRepository.update(
+        {
+          meetingId: meeting.id,
+          status: ParticipantStatus.JOINED,
+        },
+        {
+          status: ParticipantStatus.LEFT,
+          leftAt: endedAt,
+        },
+      );
+
+      meeting.status = MeetingStatus.ENDED;
+      meeting.endedAt = endedAt;
+
+      await meetingRepository.save(meeting);
+
+      return {
+        message: meetingMessages.END_SUCCESS,
+        meeting,
+      };
+    });
   }
 
   // Find a meeting or throw an exception

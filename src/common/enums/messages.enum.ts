@@ -17,6 +17,10 @@ export enum meetingMessages {
   ONLY_SCHEDULED_CAN_UPDATE = 'فقط جلسات زمان‌بندی‌شده قابل ویرایش یا حذف هستند',
   SCHEDULED_AT_MUST_BE_FUTURE = 'زمان برگزاری جلسه باید در آینده باشد',
   DELETE_SUCCESS = 'جلسه با موفقیت حذف شد',
+  START_SUCCESS = 'جلسه با موفقیت شروع شد',
+  END_SUCCESS = 'جلسه با موفقیت به پایان رسید',
+  ONLY_SCHEDULED_CAN_START = 'فقط جلسات زمان‌بندی‌شده قابل شروع هستند',
+  ONLY_LIVE_CAN_END = 'فقط جلسات در حال برگزاری قابل پایان دادن هستند',
 }
 
 export enum participantMessages {
