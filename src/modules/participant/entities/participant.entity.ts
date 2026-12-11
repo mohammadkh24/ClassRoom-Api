@@ -17,6 +17,7 @@ import { entityName } from 'src/common/enums/entity-name.enum';
 
 @Entity(entityName.Participant)
 @Index(['meetingId', 'userId'], { unique: true })
+@Index(['guestId'], { unique: true })
 export class Participant {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -37,6 +38,22 @@ export class Participant {
   })
   @JoinColumn({ name: 'user_id' })
   user: User | null;
+
+  @Column({
+    name: 'guest_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  guestId: string | null;
+
+  @Column({
+    name: 'guest_token_hash',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    select: false,
+  })
+  guestTokenHash: string | null;
 
   @Column({
     name: 'guest_name',

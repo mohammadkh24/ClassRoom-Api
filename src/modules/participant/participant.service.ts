@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -7,14 +6,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 
 import { Participant } from './entities/participant.entity';
 import { Meeting } from '../meeting/entities/meeting.entity';
 
 import { participantMessages } from 'src/common/enums/messages.enum';
-import { MeetingStatus } from '../meeting/enums/meeting-status.enum';
 import { ParticipantStatus } from './enums/participant-status.enum';
 import { ParticipantRole } from './enums/participant-role.enum';
+import { ParticipantHelperService } from './services/participant-helper.service';
 
 @Injectable()
 export class ParticipantService {
@@ -26,6 +26,8 @@ export class ParticipantService {
     private readonly meetingRepository: Repository<Meeting>,
 
     private readonly dataSource: DataSource,
+
+    private readonly helperService: ParticipantHelperService,
   ) {}
 
   async findAll(meetingId: string, requesterId: string) {
@@ -34,9 +36,7 @@ export class ParticipantService {
     });
 
     if (!meeting) {
-      throw new NotFoundException(
-        participantMessages.MEETING_NOT_FOUND,
-      );
+      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
     }
 
     const isHost = meeting.hostId === requesterId;
@@ -50,9 +50,7 @@ export class ParticipantService {
     });
 
     if (!isHost && !isParticipant) {
-      throw new ForbiddenException(
-        participantMessages.FORBIDDEN,
-      );
+      throw new ForbiddenException(participantMessages.FORBIDDEN);
     }
 
     return this.participantRepository.find({
@@ -82,17 +80,13 @@ export class ParticipantService {
       });
 
       if (!meeting) {
-        throw new NotFoundException(
-          participantMessages.MEETING_NOT_FOUND,
-        );
+        throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
       }
 
-      this.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureMeetingCanBeJoined(meeting);
 
       if (meeting.approvalRequired) {
-        throw new BadRequestException(
-          participantMessages.APPROVAL_REQUIRED,
-        );
+        throw new BadRequestException(participantMessages.APPROVAL_REQUIRED);
       }
 
       let participant = await manager.findOne(Participant, {
@@ -100,12 +94,10 @@ export class ParticipantService {
       });
 
       if (participant?.status === ParticipantStatus.JOINED) {
-        throw new BadRequestException(
-          participantMessages.ALREADY_JOINED,
-        );
+        throw new BadRequestException(participantMessages.ALREADY_JOINED);
       }
 
-      await this.ensureCapacity(manager, meeting);
+      await this.helperService.ensureCapacity(manager, meeting);
 
       if (participant) {
         participant.status = ParticipantStatus.JOINED;
@@ -133,21 +125,15 @@ export class ParticipantService {
     });
 
     if (!participant) {
-      throw new NotFoundException(
-        participantMessages.PARTICIPANT_NOT_FOUND,
-      );
+      throw new NotFoundException(participantMessages.PARTICIPANT_NOT_FOUND);
     }
 
     if (participant.role === ParticipantRole.HOST) {
-      throw new ForbiddenException(
-        participantMessages.HOST_CANNOT_LEAVE,
-      );
+      throw new ForbiddenException(participantMessages.HOST_CANNOT_LEAVE);
     }
 
     if (participant.status !== ParticipantStatus.JOINED) {
-      throw new BadRequestException(
-        participantMessages.PARTICIPANT_NOT_FOUND,
-      );
+      throw new BadRequestException(participantMessages.PARTICIPANT_NOT_FOUND);
     }
 
     participant.status = ParticipantStatus.LEFT;
@@ -166,15 +152,11 @@ export class ParticipantService {
     });
 
     if (!meeting) {
-      throw new NotFoundException(
-        participantMessages.MEETING_NOT_FOUND,
-      );
+      throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
     }
 
     if (meeting.hostId !== hostId) {
-      throw new ForbiddenException(
-        participantMessages.FORBIDDEN,
-      );
+      throw new ForbiddenException(participantMessages.FORBIDDEN);
     }
 
     const participant = await this.participantRepository.findOne({
@@ -185,21 +167,15 @@ export class ParticipantService {
     });
 
     if (!participant) {
-      throw new NotFoundException(
-        participantMessages.PARTICIPANT_NOT_FOUND,
-      );
+      throw new NotFoundException(participantMessages.PARTICIPANT_NOT_FOUND);
     }
 
     if (participant.role === ParticipantRole.HOST) {
-      throw new BadRequestException(
-        participantMessages.HOST_CANNOT_LEAVE,
-      );
+      throw new BadRequestException(participantMessages.HOST_CANNOT_LEAVE);
     }
 
     if (participant.status !== ParticipantStatus.JOINED) {
-      throw new BadRequestException(
-        participantMessages.PARTICIPANT_NOT_FOUND,
-      );
+      throw new BadRequestException(participantMessages.PARTICIPANT_NOT_FOUND);
     }
 
     participant.status = ParticipantStatus.REMOVED;
@@ -216,23 +192,17 @@ export class ParticipantService {
       });
 
       if (!meeting) {
-        throw new NotFoundException(
-          participantMessages.MEETING_NOT_FOUND,
-        );
+        throw new NotFoundException(participantMessages.MEETING_NOT_FOUND);
       }
 
-      this.ensureMeetingCanBeJoined(meeting);
+      this.helperService.ensureMeetingCanBeJoined(meeting);
 
       if (meeting.approvalRequired) {
-        throw new BadRequestException(
-          participantMessages.APPROVAL_REQUIRED,
-        );
+        throw new BadRequestException(participantMessages.APPROVAL_REQUIRED);
       }
 
       if (!meeting.guestAccess) {
-        throw new ForbiddenException(
-          participantMessages.GUEST_ACCESS_DISABLED,
-        );
+        throw new ForbiddenException(participantMessages.GUEST_ACCESS_DISABLED);
       }
 
       const normalizedGuestName = guestName.trim();
@@ -243,43 +213,33 @@ export class ParticipantService {
         );
       }
 
-      await this.ensureCapacity(manager, meeting);
+      await this.helperService.ensureCapacity(manager, meeting);
+
+      const guestId = randomUUID();
+      const guestToken = randomBytes(32).toString('hex');
+
+      const guestTokenHash = createHash('sha256')
+        .update(guestToken)
+        .digest('hex');
 
       const participant = manager.create(Participant, {
         meetingId,
         userId: null,
+        guestId,
+        guestTokenHash,
         guestName: normalizedGuestName,
         role: ParticipantRole.PARTICIPANT,
         status: ParticipantStatus.JOINED,
       });
 
-      return manager.save(Participant, participant);
+      const savedParticipant = await manager.save(Participant, participant);
+
+      const { guestTokenHash: _, ...safeParticipant } = savedParticipant;
+
+      return {
+        participant: safeParticipant,
+        guestToken,
+      };
     });
-  }
-
-  private ensureMeetingCanBeJoined(meeting: Meeting) {
-    if (
-      meeting.status === MeetingStatus.ENDED ||
-      meeting.status === MeetingStatus.CANCELLED
-    ) {
-      throw new BadRequestException(
-        participantMessages.MEETING_ENDED,
-      );
-    }
-  }
-
-  private async ensureCapacity(manager: any, meeting: Meeting) {
-    const participantCount = await manager.count(Participant, {
-      where: {
-        meetingId: meeting.id,
-        status: ParticipantStatus.JOINED,
-      },
-    });
-
-    if (participantCount >= meeting.maxParticipants) {
-      throw new BadRequestException(
-        participantMessages.MEETING_FULL,
-      );
-    }
   }
 }

@@ -1,6 +1,6 @@
 export enum entityName {
   User = 'users',
   Meeting = 'meetings',
-  Participant = 'participantS',
+  Participant = 'participants',
   Join_Request = 'join_requests',
 }
