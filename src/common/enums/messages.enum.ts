@@ -59,5 +59,9 @@ export enum liveKitMessages {
   MEETING_NOT_LIVE = 'این جلسه در حال برگزاری نیست.',
   USER_NOT_FOUND = 'کاربر مورد نظر یافت نشد.',
   NOT_ACTIVE_PARTICIPANT = 'شما عضو فعال این جلسه نیستید.',
-  MEETING_ACCESS_DENIED= 'شما به این جلسه دسترسی ندارید.',
+  MEETING_ACCESS_DENIED = 'شما به این جلسه دسترسی ندارید.',
+}
+
+export enum webhookMessages {
+  INVALID_SIGNATURE = 'امضای درخواست Webhook معتبر نیست.',
 }

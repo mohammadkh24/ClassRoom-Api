@@ -10,6 +10,8 @@ import { ParticipantModule } from './modules/participant/participant.module';
 import { JoinRequestModule } from './modules/join-request/join-request.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { LiveKitModule } from './modules/livekit/livekit.module';
+import { AttendanceModule } from './modules/attendance/attendance.module';
+import { WebhookModule } from './modules/webhook/webhook.module';
 
 @Module({
   imports: [
@@ -37,6 +39,10 @@ import { LiveKitModule } from './modules/livekit/livekit.module';
     ChatModule,
 
     LiveKitModule,
+
+    AttendanceModule,
+
+    WebhookModule,
   ],
 
 })
