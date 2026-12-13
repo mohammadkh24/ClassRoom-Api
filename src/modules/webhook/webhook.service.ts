@@ -1,13 +1,18 @@
 
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In  , IsNull } from 'typeorm';
 
 import { Meeting } from '../meeting/entities/meeting.entity';
+import { MeetingStatus } from '../meeting/enums/meeting-status.enum';
+
 import { Participant } from '../participant/entities/participant.entity';
+import { ParticipantStatus } from '../participant/enums/participant-status.enum';
+
 import { Attendance } from '../attendance/entities/attendance.entity';
+import { AttendanceHelperService } from '../attendance/services/attendance-helper.service';
+
 import { WebhookEvent } from './entities/webhook-event.entity';
 
-import { AttendanceHelperService } from '../attendance/services/attendance-helper.service';
 
 interface LiveKitWebhookPayload {
   id: string;
@@ -48,33 +53,26 @@ export class WebhookService {
         .returning(['id'])
         .execute();
 
-      if (insertResult.identifiers.length === 0) {
+      if (!insertResult.raw?.length) {
         return {
           processed: false,
           duplicate: true,
         };
       }
 
-      if (
-        event.event !== 'participant_joined' &&
-        event.event !== 'participant_left'
-      ) {
+      const supportedEvents = [
+        'participant_joined',
+        'participant_left',
+        'room_finished',
+      ];
+
+      if (!supportedEvents.includes(event.event)) {
         return { processed: true };
       }
 
       const roomName = event.room?.name;
-      const identity = event.participant?.identity;
 
-      if (!roomName || !identity) {
-        return { processed: true };
-      }
-
-      const [identityType, identityId] = identity.split(':');
-
-      if (
-        !identityId ||
-        (identityType !== 'user' && identityType !== 'guest')
-      ) {
+      if (!roomName) {
         return { processed: true };
       }
 
@@ -84,28 +82,10 @@ export class WebhookService {
 
       const meeting = await meetingRepository.findOne({
         where: { roomName },
-        select: {
-          id: true,
-        },
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!meeting) {
-        return { processed: true };
-      }
-
-      const participant = await participantRepository.findOne({
-        where: {
-          meetingId: meeting.id,
-          ...(identityType === 'user'
-            ? { userId: identityId }
-            : { guestId: identityId }),
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      if (!participant) {
         return { processed: true };
       }
 
@@ -118,6 +98,88 @@ export class WebhookService {
         return { processed: true };
       }
 
+      // Handle room_finished
+      if (event.event === 'room_finished') {
+        if (meeting.status !== MeetingStatus.LIVE) {
+          return { processed: true };
+        }
+
+        await participantRepository.update(
+          {
+            meetingId: meeting.id,
+            status: ParticipantStatus.JOINED,
+          },
+          {
+            status: ParticipantStatus.LEFT,
+            leftAt: eventDate,
+          },
+        );
+
+        const openAttendances = await attendanceRepository.find({
+          where: {
+            meetingId: meeting.id,
+            leftAt: IsNull(),
+          },
+        });
+
+        for (const attendance of openAttendances) {
+          attendance.leftAt = eventDate;
+
+          attendance.durationSeconds =
+            this.attendanceHelperService.calculateDuration(
+              attendance.joinedAt,
+              eventDate,
+            );
+        }
+
+        if (openAttendances.length) {
+          await attendanceRepository.save(openAttendances);
+        }
+
+        meeting.status = MeetingStatus.ENDED;
+        meeting.endedAt = eventDate;
+
+        await meetingRepository.save(meeting);
+
+        return { processed: true };
+      }
+
+      // Handle participant events
+      const identity = event.participant?.identity;
+
+      if (!identity) {
+        return { processed: true };
+      }
+
+      const [identityType, identityId] = identity.split(':');
+
+      if (
+        !identityId ||
+        (identityType !== 'user' && identityType !== 'guest')
+      ) {
+        return { processed: true };
+      }
+
+      const participant = await participantRepository.findOne({
+        where: {
+          meetingId: meeting.id,
+          ...(identityType === 'user'
+            ? { userId: identityId }
+            : { guestId: identityId }),
+          status: In([
+            ParticipantStatus.JOINED,
+            ParticipantStatus.LEFT,
+          ]),
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      if (!participant) {
+        return { processed: true };
+      }
+
       const attendance = await attendanceRepository.findOne({
         where: {
           meetingId: meeting.id,
@@ -125,6 +187,7 @@ export class WebhookService {
         },
       });
 
+      // Handle participant_joined
       if (event.event === 'participant_joined') {
         if (!attendance) {
           await this.attendanceHelperService.findOrCreate(
@@ -146,6 +209,7 @@ export class WebhookService {
         }
       }
 
+      // Handle participant_left
       if (event.event === 'participant_left') {
         if (
           attendance &&
