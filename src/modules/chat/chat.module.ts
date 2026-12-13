@@ -1,18 +1,23 @@
+
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { ChatGateway } from '../../gateways/chat.gateway';
 import { AuthModule } from '../auth/auth.module';
 import { GuestSessionModule } from '../guest-session/guest-session.module';
-import { User } from '../user/entities/user.entity';
+
 import { Participant } from '../participant/entities/participant.entity';
+import { Meeting } from '../meeting/entities/meeting.entity';
+
+import { ChatService } from './chat.service';
+import { ChatGateway } from './chat.gateway';
 
 @Module({
   imports: [
     AuthModule,
     GuestSessionModule,
-    TypeOrmModule.forFeature([User, Participant]),
+    TypeOrmModule.forFeature([Participant, Meeting]),
   ],
-  providers: [ChatGateway],
+  providers: [ChatService, ChatGateway],
+  exports: [ChatService],
 })
 export class ChatModule {}
