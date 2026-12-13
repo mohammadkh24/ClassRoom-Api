@@ -53,3 +53,11 @@ export enum joinRequestMessages {
   APPROVE_SUCCESS = 'درخواست ورود با موفقیت تأیید شد',
   REJECT_SUCCESS = 'درخواست ورود با موفقیت رد شد',
 }
+
+export enum liveKitMessages {
+  MEETING_NOT_FOUND = 'جلسه مورد نظر یافت نشد.',
+  MEETING_NOT_LIVE = 'این جلسه در حال برگزاری نیست.',
+  USER_NOT_FOUND = 'کاربر مورد نظر یافت نشد.',
+  NOT_ACTIVE_PARTICIPANT = 'شما عضو فعال این جلسه نیستید.',
+  MEETING_ACCESS_DENIED= 'شما به این جلسه دسترسی ندارید.',
+}

@@ -4,6 +4,7 @@ export enum configKeys {
   App = 'app',
   Db = 'db',
   Jwt = 'jwt',
+  Livekit = 'livekit'
 }
 
 export const appConfig = registerAs(configKeys.App, () => ({
@@ -31,5 +32,11 @@ export const JwtConfig = registerAs(configKeys.Jwt, () => {
     refreshTokenSecret,
   };
 });
+
+export const LivekitConfig = registerAs(configKeys.Livekit, () => ({
+  livekit_url: process.env.LIVEKIT_URL,
+  livekit_api_key: process.env.LIVEKIT_API_KEY,
+  livekit_api_secret: process.env.LIVEKIT_API_SECRET,
+}));
 
 export const configurations = [appConfig, dbConfig, JwtConfig];

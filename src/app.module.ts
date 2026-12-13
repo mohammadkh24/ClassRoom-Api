@@ -8,6 +8,8 @@ import { AuthModule } from './modules/auth/auth.module';
 import { MeetingModule } from './modules/meeting/meeting.module';
 import { ParticipantModule } from './modules/participant/participant.module';
 import { JoinRequestModule } from './modules/join-request/join-request.module';
+import { ChatModule } from './modules/chat/chat.module';
+import { LiveKitModule } from './modules/livekit/livekit.module';
 
 @Module({
   imports: [
@@ -31,6 +33,10 @@ import { JoinRequestModule } from './modules/join-request/join-request.module';
     ParticipantModule,
 
     JoinRequestModule,
+
+    ChatModule,
+
+    LiveKitModule,
   ],
 
 })
